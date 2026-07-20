@@ -3,25 +3,57 @@ import UIKit
 import Contacts
 import ContactsUI
 
+
+
 @available(iOS 9.0, *)
 public class SwiftContactsServicePlugin: NSObject, FlutterPlugin, CNContactViewControllerDelegate, CNContactPickerDelegate {
+    
+    private static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }
+
+        let window = scenes
+            .flatMap { $0.windows }
+            .first { $0.isKeyWindow }
+
+        var top = window?.rootViewController
+        while let presented = top?.presentedViewController {
+            top = presented
+        }
+        return top
+    }
+    
+    private static func keyWindow() -> UIWindow? {
+        let scenes = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }
+
+        return scenes
+            .flatMap { $0.windows }
+            .first { $0.isKeyWindow }
+    }
+    
     private var result: FlutterResult? = nil
     private var localizedLabels: Bool = true
-    private let rootViewController: UIViewController
+    private var rootViewController: UIViewController? {
+        Self.topViewController()
+    }
     static let FORM_OPERATION_CANCELED: Int = 1
     static let FORM_COULD_NOT_BE_OPEN: Int = 2
     
     public static func register(with registrar: FlutterPluginRegistrar) {
-        let channel = FlutterMethodChannel(name: "github.com/clovisnicolas/flutter_contacts", binaryMessenger: registrar.messenger())
-        let rootViewController = UIApplication.shared.delegate!.window!!.rootViewController!;
-        let instance = SwiftContactsServicePlugin(rootViewController)
+        let channel = FlutterMethodChannel(
+            name: "github.com/clovisnicolas/flutter_contacts",
+            binaryMessenger: registrar.messenger()
+        )
+        let instance = SwiftContactsServicePlugin()
         registrar.addMethodCallDelegate(instance, channel: channel)
         instance.preLoadContactView()
     }
 
-    init(_ rootViewController: UIViewController) {
-        self.rootViewController = rootViewController
-    }
+    override
+    init() {}
 
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         switch call.method {
@@ -213,13 +245,13 @@ public class SwiftContactsServicePlugin: NSObject, FlutterPlugin, CNContactViewC
     }
 
     func openContactForm() -> [String:Any]? {
-        let contact = CNMutableContact.init()
-        let controller = CNContactViewController.init(forNewContact:contact)
+        let contact = CNMutableContact()
+        let controller = CNContactViewController(forNewContact: contact)
         controller.delegate = self
+
         DispatchQueue.main.async {
-         let navigation = UINavigationController .init(rootViewController: controller)
-         let viewController : UIViewController? = UIApplication.shared.delegate?.window??.rootViewController
-            viewController?.present(navigation, animated:true, completion: nil)
+            let navigation = UINavigationController(rootViewController: controller)
+            Self.topViewController()?.present(navigation, animated: true, completion: nil)
         }
         return nil
     }
@@ -233,8 +265,7 @@ public class SwiftContactsServicePlugin: NSObject, FlutterPlugin, CNContactViewC
     
     @objc func cancelContactForm() {
         if let result = self.result {
-            let viewController : UIViewController? = UIApplication.shared.delegate?.window??.rootViewController
-            viewController?.dismiss(animated: true, completion: nil)
+            Self.topViewController()?.dismiss(animated: true, completion: nil)
             result(SwiftContactsServicePlugin.FORM_OPERATION_CANCELED)
             self.result = nil
         }
@@ -252,7 +283,7 @@ public class SwiftContactsServicePlugin: NSObject, FlutterPlugin, CNContactViewC
         }
     }
 
-    func openExistingContact(contact: [String:Any], result: FlutterResult ) ->  [String:Any]? {
+    func openExistingContact(contact: [String:Any], result: @escaping FlutterResult) -> [String:Any]? {
          let store = CNContactStore()
          do {
             // Check to make sure dictionary has an identifier
@@ -275,23 +306,27 @@ public class SwiftContactsServicePlugin: NSObject, FlutterPlugin, CNContactViewC
 
             viewController.navigationItem.backBarButtonItem = UIBarButtonItem.init(title: backTitle == nil ? "Cancel" : backTitle, style: UIBarButtonItem.Style.plain, target: self, action: #selector(cancelContactForm))
              viewController.delegate = self
-            DispatchQueue.main.async {
-                let navigation = UINavigationController .init(rootViewController: viewController)
-                var currentViewController = UIApplication.shared.keyWindow?.rootViewController
-                while let nextView = currentViewController?.presentedViewController {
-                    currentViewController = nextView
-                }
-                let activityIndicatorView = UIActivityIndicatorView.init(style: UIActivityIndicatorView.Style.gray)
-                activityIndicatorView.frame = (UIApplication.shared.keyWindow?.frame)!
-                activityIndicatorView.startAnimating()
-                activityIndicatorView.backgroundColor = UIColor.white
-                navigation.view.addSubview(activityIndicatorView)
-                currentViewController!.present(navigation, animated: true, completion: nil)
-                
-                DispatchQueue.main.asyncAfter(deadline: .now()+0.5 ){
-                    activityIndicatorView.removeFromSuperview()
-                }
-            }
+             DispatchQueue.main.async {
+                 let navigation = UINavigationController(rootViewController: viewController)
+
+                 guard let currentViewController = Self.topViewController(),
+                       let keyWindow = Self.keyWindow() else {
+                     result(SwiftContactsServicePlugin.FORM_COULD_NOT_BE_OPEN)
+                     return
+                 }
+
+                 let activityIndicatorView = UIActivityIndicatorView(style: .medium)
+                 activityIndicatorView.frame = keyWindow.frame
+                 activityIndicatorView.startAnimating()
+                 activityIndicatorView.backgroundColor = UIColor.white
+                 navigation.view.addSubview(activityIndicatorView)
+
+                 currentViewController.present(navigation, animated: true, completion: nil)
+
+                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                     activityIndicatorView.removeFromSuperview()
+                 }
+             }
             return nil
          } catch {
             NSLog(error.localizedDescription)
@@ -303,12 +338,12 @@ public class SwiftContactsServicePlugin: NSObject, FlutterPlugin, CNContactViewC
     func openDeviceContactPicker(arguments: [String:Any], result: @escaping FlutterResult) {
         localizedLabels = arguments["iOSLocalizedLabels"] as! Bool
         self.result = result
-        
+
         let contactPicker = CNContactPickerViewController()
         contactPicker.delegate = self
-        //contactPicker!.displayedPropertyKeys = [CNContactPhoneNumbersKey];
+
         DispatchQueue.main.async {
-            self.rootViewController.present(contactPicker, animated: true, completion: nil)
+            self.rootViewController?.present(contactPicker, animated: true, completion: nil)
         }
     }
 
