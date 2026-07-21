@@ -9,17 +9,13 @@ class ContactPickerPage extends StatefulWidget {
 }
 
 class _ContactPickerPageState extends State<ContactPickerPage> {
-  Contact _contact;
-
-  @override
-  void initState() {
-    super.initState();
-  }
+  Contact? _contact;
 
   Future<void> _pickContact() async {
     try {
-      final Contact contact = await ContactsService.openDeviceContactPicker(
+      final Contact? contact = await ContactsService.openDeviceContactPicker(
           iOSLocalizedLabels: iOSLocalizedLabels);
+      if (!mounted) return;
       setState(() {
         _contact = contact;
       });
@@ -30,6 +26,7 @@ class _ContactPickerPageState extends State<ContactPickerPage> {
 
   @override
   Widget build(BuildContext context) {
+    final contact = _contact;
     return Scaffold(
       appBar: AppBar(title: const Text('Contacts Picker Example')),
       body: SafeArea(
@@ -39,8 +36,8 @@ class _ContactPickerPageState extends State<ContactPickerPage> {
             child: const Text('Pick a contact'),
             onPressed: _pickContact,
           ),
-          if (_contact != null)
-            Text('Contact selected: ${_contact.displayName}'),
+          if (contact != null)
+            Text('Contact selected: ${contact.displayName ?? ""}'),
         ],
       )),
     );
